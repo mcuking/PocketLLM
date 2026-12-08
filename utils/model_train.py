@@ -1,6 +1,6 @@
 from .metrics import calc_loss_batch, calc_loss_loader
 
-def train_model(model, train_loader, validate_loader, optimizer, device, num_epochs, eval_freq, eval_iter, is_classification=False):
+def train_model(model, train_loader, validate_loader, optimizer, device, num_epochs, eval_freq, eval_iter, is_classification=False, start_epoch=0):
     '''
     模型预训练/微调方法
 
@@ -14,11 +14,12 @@ def train_model(model, train_loader, validate_loader, optimizer, device, num_epo
         eval_freq: 每隔多少个批次打印一次训练集和验证集损失
         eval_iter: 计算数据集损失时使用的批次数
         is_classification: 是否为分类任务，如果是，那么只取每个 batch 中的最后一个 token 的 logits 计算损失
+        start_epoch: 起始轮次，用于分轮调用时让打印的步数继续累计
     '''
-    global_step = -1
+    global_step = start_epoch * len(train_loader) - 1
 
     # 遍历训练轮次，一轮就是完整地遍历一次训练数据集
-    for epoch in range(num_epochs):
+    for epoch in range(start_epoch, start_epoch + num_epochs):
         # 切换模型为训练模式
         model.train()
 
@@ -44,4 +45,7 @@ def train_model(model, train_loader, validate_loader, optimizer, device, num_epo
                 train_loss = calc_loss_loader(train_loader, model, device, eval_iter, is_classification=is_classification)
                 validate_loss = calc_loss_loader(validate_loader, model, device, eval_iter, is_classification=is_classification)
                 print(f"Ep {epoch+1} (Step {global_step:06d}): "
-                      f"Train loss {train_loss:.3f}, Validate loss {validate_loss:.3f}")
+                      f"Train loss {train_loss:.3f}, Validate loss {validate_loss:.3f}", flush=True)
+
+    # 训练结束后切换到推理模式，避免保存/使用权重时 dropout 仍然生效
+    model.eval()

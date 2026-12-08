@@ -17,9 +17,9 @@ def generate_text(input_text, model, tokenizer, context_length, max_new_tokens, 
     # unsqueeze 方法用于在张量维度上增加一个维度，这里在第一个维度上增加一个维度，使得输入的形状为 (1, num_tokens)
     # 这里使用 unsqueeze 方法是因为模型要求输入的形状为 (batch_size, num_tokens)
     input_ids = tokenizer.encode(input_text, allowed_special={'<|endoftext|>'})
-    # unsqueeze 方法用于在张量维度上增加一个维度，这里在第一个维度上增加一个维度，使得输入的形状为 (1, num_tokens)
-    # 这里使用 unsqueeze 方法是因为模型要求输入的形状为 (batch_size, num_tokens)
-    input_tensor = torch.tensor(input_ids).unsqueeze(0)
+    # 输入要和模型在同一设备上，否则 GPU 训练出来的模型在推理时会报设备不匹配
+    device = next(model.parameters()).device
+    input_tensor = torch.tensor(input_ids, device=device).unsqueeze(0)
 
     for _ in range(max_new_tokens):
         # 将当前文本截断至支持的长度。如果大模型仅支持5个词元，如果输入文本长度为10，则只有最后5个词元会被用于输入文本
@@ -56,7 +56,7 @@ def generate_text(input_text, model, tokenizer, context_length, max_new_tokens, 
             next_token_id = torch.argmax(logits, dim=-1, keepdim=True)
         
         # 如果 token id 等于 50256 即 <|endoftext|> ，则表示填充了结束符号，终止循环
-        if next_token_id == 50256:
+        if next_token_id.item() == 50256:
             break
 
         # 将新生成的 token id 添加到文本末尾，继续下一个循环，生成下一个 token
@@ -65,8 +65,15 @@ def generate_text(input_text, model, tokenizer, context_length, max_new_tokens, 
     # 将 token id 转换为文本
     # squeeze 方法用于在张量维度上减少一个维度，这里在第一个维度上减少一个维度，使得输出的形状为 (num_tokens)
     # 这里使用 squeeze 方法是因为模型输出的形状为 (batch_size, num_tokens)，而我们只需要一个文本，因此需要减少一个维度
-    flat = input_tensor.squeeze(0)
-    output_text = tokenizer.decode(flat.tolist())
+    flat = input_tensor.squeeze(0).tolist()
+    output_text = tokenizer.decode(flat)
+
+    # gpt2 是字节级 BPE，一个汉字会被拆成多个 token。
+    # 当模型对某个 token 预测错误时，解码出来的字节流可能不是合法的 UTF-8，
+    # 这些位置会被解码成替换字符 U+FFFD（显示为乱码），这里将其清理掉，保证输出文本干净。
+    # 需要注意：乱码的根因是模型没训好，清理只是不让它显示到结果里，
+    # 真正减少乱码需要更多的语料和训练步数。
+    output_text = output_text.replace("\ufffd", "")
     return output_text
 
 def classify_review(input_text, model, tokenizer, device, max_length=None, pad_token_id=50256):
@@ -87,10 +94,11 @@ def classify_review(input_text, model, tokenizer, device, max_length=None, pad_t
     input_ids = tokenizer.encode(input_text, allowed_special={'<|endoftext|>'})
 
     # 将当前文本截断至支持的长度。如果大模型仅支持5个词元，如果输入文本长度为10，则只有最后5个词元会被用于输入文本
-    input_ids = input_ids[-max_length:]
+    if max_length is not None:
+        input_ids = input_ids[-max_length:]
 
-    # 如果输入文本长度小于 max_length，则使用 pad_token_id 填充到 max_length
-    input_ids += [pad_token_id] * (max_length - len(input_ids))
+        # 如果输入文本长度小于 max_length，则使用 pad_token_id 填充到 max_length
+        input_ids += [pad_token_id] * (max_length - len(input_ids))
 
     # 增加 batch 维度
     input_tersor = torch.tensor(input_ids, device=device).unsqueeze(0)

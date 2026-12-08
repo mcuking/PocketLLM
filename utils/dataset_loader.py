@@ -1,3 +1,5 @@
+import random
+
 import torch
 from torch.utils.data import Dataset
 
@@ -7,19 +9,40 @@ class TextDataset(Dataset):
     data: 字符串格式的文本数据
     tokenizer: 分词器
     max_length: 每个序列的最大长度
-    stride: 滑动窗口的步长 
+    stride: 滑动窗口的步长
+    random_crop: 是否在每个样本取数时随机选择窗口起点
     '''
-    def __init__(self, data, tokenizer, max_length, stride):
+    def __init__(self, data, tokenizer, max_length, stride, random_crop=False):
         self.input_ids = []
         self.target_ids = []
+        self.max_length = max_length
+        self.stride = stride
+        self.random_crop = random_crop
 
         # 将全部文本进行分词
         token_ids = tokenizer.encode(data)
-        
+
+        # 文本分词后不足一个窗口时无法切出样本，提前报错，
+        # 否则数据集长度会为 0，训练会静默跑空、模型等于没训
+        if len(token_ids) <= max_length:
+            raise ValueError(
+                f"文本分词后只有 {len(token_ids)} 个 token，不足一个窗口长度 {max_length}，"
+                f"请减小 context_length 或换更大的语料文件"
+            )
+
+        # 随机起点模式下只在内存里保留完整 token 序列，取数时才随机截窗口：
+        # 同一段文本会在不同轮次落到不同相对位置上，
+        # 避免模型把「内容 + 位置」死记硬背，一错位就生成不出来
+        if random_crop:
+            self.token_ids = token_ids
+            self.num_samples = (len(token_ids) - max_length) // stride + 1
+            return
+
         # 使用滑动窗口方法将文本划分为长度为max_length的重叠序列
         # stride为步长，决定了每个序列之间的重叠部分
         # 例如，max_length=10, stride=5时，序列为[0:10], [5:15], [10:20]等
-        for i in range(0, len(token_ids) - max_length, stride):
+        # 注意这里用 max_length+1 作为上界，保证最后一个完整窗口也能被取到
+        for i in range(0, len(token_ids) - max_length + 1, stride):
             input_chunks = token_ids[i:i + max_length]
             target_chunks = token_ids[i + 1:i + max_length + 1]
             self.input_ids.append(torch.tensor(input_chunks))
@@ -27,6 +50,11 @@ class TextDataset(Dataset):
 
     # 返回数据集的指定行的数据
     def __getitem__(self, index):
+        if self.random_crop:
+            start = random.randint(0, len(self.token_ids) - self.max_length - 1)
+            chunk = self.token_ids[start:start + self.max_length + 1]
+            return torch.tensor(chunk[:-1]), torch.tensor(chunk[1:])
+
         return (
             self.input_ids[index],
             self.target_ids[index]
@@ -34,6 +62,8 @@ class TextDataset(Dataset):
 
     # 返回数据集的总长度
     def __len__(self):
+        if self.random_crop:
+            return self.num_samples
         return len(self.input_ids)
 
 class SpamDataset(Dataset):

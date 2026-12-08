@@ -90,6 +90,7 @@ def calc_loss_batch(input_batch, target_batch, model, device, is_classification=
         )
     return loss
 
+@torch.no_grad()
 def calc_loss_loader(data_loader, model, device, num_batches=None, is_classification=False):
     """
     计算给定数据集的交叉熵损失（负平均对数概率），就是将数据集的每个 batch 的损失加起来，然后除以 batch 数量，求平均值。
@@ -109,13 +110,24 @@ def calc_loss_loader(data_loader, model, device, num_batches=None, is_classifica
     else:
         # 如果传入了 num_batches，需要确保 num_batches 不大于数据集的 batch 数量
         num_batches = min(num_batches, len(data_loader))
-    for i, (input_batch, target_batch) in enumerate(data_loader):
-        if i < num_batches:
-            # 计算每个 batch 的损失 loss
-            loss = calc_loss_batch(input_batch, target_batch, model, device, is_classification=is_classification)
-            # 将数据集的每个 batch 的损失 loss 加起来
-            total_loss += loss.item()
-        else:
-            break
+
+    # 评估时必须切换到推理模式：
+    # 1. 关闭 dropout，否则验证/训练损失会带随机噪声，读数忽高忽低
+    # 2. 配合 no_grad 不构建计算图，避免越评估越占内存、越评估越慢
+    was_training = model.training
+    model.eval()
+    try:
+        for i, (input_batch, target_batch) in enumerate(data_loader):
+            if i < num_batches:
+                # 计算每个 batch 的损失 loss
+                loss = calc_loss_batch(input_batch, target_batch, model, device, is_classification=is_classification)
+                # 将数据集的每个 batch 的损失 loss 加起来
+                total_loss += loss.item()
+            else:
+                break
+    finally:
+        # 评估结束后恢复原来的模式，避免把训练循环留在推理模式
+        model.train(was_training)
+
     # 将数据集中所有 batch 的损失 loss 平均值
     return total_loss / num_batches

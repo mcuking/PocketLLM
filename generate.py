@@ -40,6 +40,9 @@ if __name__ == "__main__":
     # 设置随机种子以保证结果可复现
     torch.manual_seed(123)
 
+    # 决定推理设备，如果训练时用的是 GPU，这里模型也能自动跑在 GPU 上
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
     # 加载编码器，默认为 gpt2
     tokenizer = tiktoken.get_encoding("gpt2")
 
@@ -59,6 +62,7 @@ if __name__ == "__main__":
         model.load_state_dict(torch.load(model_path, weights_only=True))
 
     # 切换为推理模式，将禁用 dropout 等只在训练时使用的功能
+    model.to(device)
     model.eval()
 
     ##############################
