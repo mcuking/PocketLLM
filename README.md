@@ -2,6 +2,8 @@
 
 从零搭建一个大语言模型，完成架构实现/预训练/微调等环节，以达到深入理解模型内部工作机制的目的。
 
+代码为什么这么写、每个模块解决什么问题，见 [docs/llm-implementation.md](docs/llm-implementation.md)。文档按「语言模型与 Transformer 架构 → 与大语言模型交互 → 缩放法则与局限性」的顺序讲，只写已经跑通的实现。
+
 ## 项目结构
 
 ```
@@ -12,6 +14,9 @@ PocketLLM/
 │
 ├── data/                          # 用于预训练或微调的数据
 │   └── ...
+│
+├── docs/                          # 文档目录
+│   └── llm-implementation.md      # LLM 实现原理解析
 │
 ├── model/                         # 模型定义
 │   ├── __init__.py
